@@ -514,10 +514,22 @@ final class ServicioTareasSistema
             true
         );
 
+        $salida = $this->drenar();
+
+        // Un fatal no deja excepción que capturar; su mensaje vive en
+        // error_get_last(). Se adjunta para que el resultado guardado
+        // diga QUÉ falló, en vez de un «(0s)» en blanco.
+        if ($fatal && $err !== null) {
+            $salida = trim(
+                $salida . ' | FATAL: ' . ($err['message'] ?? '')
+                . ' @ ' . basename((string) ($err['file'] ?? '')) . ':' . ($err['line'] ?? '')
+            );
+        }
+
         $this->finalizarEnProceso(
             (string) $this->enCurso['clave'],
             $fatal ? 'fallo' : 'ok',
-            $this->drenar(),
+            $salida,
             $this->transcurrido()
         );
     }
