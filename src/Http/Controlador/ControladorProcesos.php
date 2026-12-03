@@ -127,6 +127,76 @@ final class ControladorProcesos extends ControladorBase
     }
 
     /**
+     * Diagnóstico del correo SMTP, para el servidor.
+     *
+     * Dice en texto plano qué config hay, prueba la conexión a Gmail (sin
+     * enviar) y, con ?enviar=1&a=correo, manda un correo real de prueba.
+     * Así se ve al instante si falta config, si el hosting BLOQUEA el SMTP
+     * saliente (conexión rechazada/timeout) o si la clave está mal.
+     *
+     * Protegida con la misma CRON_CLAVE; sin clave válida da 404. La clave
+     * SMTP nunca se imprime y la traza se redacta (oculta el base64 del
+     * usuario/clave que viaja en el AUTH).
+     */
+    public function diagnosticoCorreo(array $parametros = []): void
+    {
+        $esperada = (string) \CashMan\Infraestructura\Config::obtener('CRON_CLAVE', '');
+        $dada     = (string) ($_GET['t'] ?? $_SERVER['HTTP_X_CRON_CLAVE'] ?? '');
+
+        if ($esperada === '' || strlen($dada) < 16 || !hash_equals($esperada, $dada)) {
+            http_response_code(404);
+            header('Content-Type: text/plain; charset=utf-8');
+            echo "No encontrado\n";
+            return;
+        }
+
+        @set_time_limit(60);
+        header('Content-Type: text/plain; charset=utf-8');
+        header('Cache-Control: no-store');
+
+        $cfg     = static fn(string $k): string => (string) \CashMan\Infraestructura\Config::obtener($k, '');
+        $redacta = static fn(string $s): string => (string) preg_replace('#[A-Za-z0-9+/]{16,}={0,2}#', '***', $s);
+
+        echo "== Configuración de correo ==\n";
+        echo 'CORREO_HABILITADO = ' . $cfg('CORREO_HABILITADO') . "\n";
+        echo 'SMTP_HOST    = ' . $cfg('SMTP_HOST') . "\n";
+        echo 'SMTP_PUERTO  = ' . $cfg('SMTP_PUERTO') . "\n";
+        echo 'SMTP_CIFRADO = ' . $cfg('SMTP_CIFRADO') . "\n";
+        echo 'SMTP_USUARIO = ' . $cfg('SMTP_USUARIO') . "\n";
+        echo 'SMTP_CLAVE   = ' . ($cfg('SMTP_CLAVE') !== '' ? '(definida)' : '(VACÍA)') . "\n";
+        echo 'SMTP_DESDE   = ' . $cfg('SMTP_DESDE') . "\n\n";
+
+        echo "== Prueba de conexión SMTP (sin enviar) ==\n";
+        $r = (new \CashMan\Infraestructura\Notificacion\Correo())->probarConexion();
+        echo ($r['ok'] ? "RESULTADO: OK ✅  " : "RESULTADO: FALLA ❌  ") . $r['mensaje'] . "\n\n";
+        echo "Traza:\n";
+        foreach ($r['traza'] as $linea) {
+            echo '  ' . $redacta((string) $linea) . "\n";
+        }
+
+        if (($_GET['enviar'] ?? '') === '1') {
+            $destino = (string) ($_GET['a'] ?? $cfg('SMTP_DESDE'));
+            echo "\n== Envío de prueba a {$destino} ==\n";
+
+            if (!\CashMan\Infraestructura\Notificacion\Correo::habilitado()) {
+                echo "No se envía: el correo está DESHABILITADO. Revise CORREO_HABILITADO=true y que SMTP_CLAVE no esté vacía.\n";
+            } else {
+                $ok = (new \CashMan\Infraestructura\Notificacion\Correo())->enviar(
+                    $destino,
+                    'Prueba de correo · CashMan H.A.',
+                    '<p>Si lees esto, el correo del servidor <b>funciona</b> ✅</p>',
+                    'Si lees esto, el correo del servidor funciona.'
+                );
+                echo $ok
+                    ? "enviar() devolvió TRUE. Revisá la bandeja (y la carpeta de spam) de {$destino}.\n"
+                    : "enviar() devolvió FALSE. Mirá el log de errores del hosting para el detalle.\n";
+            }
+        } else {
+            echo "\n(Para mandar un correo REAL de prueba, añadí a la URL:  &enviar=1&a=TUCORREO@gmail.com )\n";
+        }
+    }
+
+    /**
      * Guarda un parámetro.
      *
      * Solo se admiten las claves que esta pantalla muestra: la clave

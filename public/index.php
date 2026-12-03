@@ -611,6 +611,11 @@ $r->post('/procesos/parametro', [ControladorProcesos::class, 'guardarParametro']
 // autentica con la clave CRON_CLAVE del .env, como el webhook con su firma.
 $r->get('/tareas/correr', [ControladorProcesos::class, 'correrWeb']);
 
+// Diagnóstico de correo SMTP del servidor, protegido con la misma clave:
+//   /correo/diag?t=CRON_CLAVE            (prueba la conexión, sin enviar)
+//   /correo/diag?t=CRON_CLAVE&enviar=1&a=correo@dominio   (envía de prueba)
+$r->get('/correo/diag', [ControladorProcesos::class, 'diagnosticoCorreo']);
+
 $r->get('/cuotas',           [ControladorCuotas::class, 'listar'],   ['auth']);
 $r->get('/reestructuraciones',          [ControladorReestructuraciones::class, 'listar'],    ['auth']);
 $r->post('/reestructuraciones/simular', [ControladorReestructuraciones::class, 'simular'],   ['auth', 'csrf']);
